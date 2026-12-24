@@ -157,7 +157,8 @@ for (const [text, value] of [
   const body = JSON.stringify({ prompt: `a\n${text}`, arguments: JSON.stringify({ q: `b\n${text}` }) });
   for (const input of [text, `a\n${text}`, body]) {
     const { sanitized } = scan(input);
-    expect(!sanitized.includes(value), `${input} leaks`);
+    // Tokens hold random characters, which can equal a short value by chance.
+    expect(!sanitized.replace(/\[[A-Z0-9_]+\]/g, '').includes(value), `${input} leaks`);
     expect(restore(sanitized) === input, `${input} is not restored`);
   }
   try { JSON.parse(JSON.parse(scan(body).sanitized).arguments); } catch { expect(false, `${text} breaks JSON`); }
