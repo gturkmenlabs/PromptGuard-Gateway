@@ -30,13 +30,18 @@
   }
 
   // action: 'BLOCK' stops the request outright; 'MASK' swaps in a synthetic token.
+  // Scan time must stay proportional to the text length. Where a rule can fail only
+  // after reading a long run, a last alternative matches that run and `validator`
+  // drops it, so the run is not read again from each position inside it.
   const RULES = [
     // Credentials — the ones that grant standing access are blocked, not masked,
     // because a masked key still means the employee pasted a live key into a browser tab.
     { id: 'private_key', type: 'RSA/SSH Private Key', category: 'SECRET', action: 'BLOCK', prefix: 'PRIVATE_KEY_BLOCK',
-      regex: /-----BEGIN (?:RSA|EC|DSA|OPENSSH)? ?PRIVATE KEY-----[\s\S]*?-----END (?:RSA|EC|DSA|OPENSSH)? ?PRIVATE KEY-----/g },
+      regex: /-----BEGIN (?:RSA|EC|DSA|OPENSSH)? ?PRIVATE KEY-----[\s\S]*?-----END (?:RSA|EC|DSA|OPENSSH)? ?PRIVATE KEY-----|-----BEGIN (?:RSA|EC|DSA|OPENSSH)? ?PRIVATE KEY-----[\s\S]*/g,
+        validator: value => /-----END (?:RSA|EC|DSA|OPENSSH)? ?PRIVATE KEY-----$/.test(value) },
     { id: 'db_uri', type: 'Database URI with Credentials', category: 'SECRET', action: 'BLOCK', prefix: 'DB_CONNECTION_STRING',
-      regex: /\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis):\/\/[A-Za-z0-9_-]+:[^@\s]+@[A-Za-z0-9_.-]+(?::\d+)?\/[A-Za-z0-9_-]+/g },
+      regex: /\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis):\/\/[A-Za-z0-9_-]+:[^@\s]+@[A-Za-z0-9_.-]+(?::\d+)?\/[A-Za-z0-9_-]+|\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis):\/\/[A-Za-z0-9_-]+:[^@\s]{64,}/g,
+        validator: value => value.includes('@') },
     { id: 'aws_key', type: 'AWS Access Key', category: 'SECRET', action: 'BLOCK', prefix: 'AWS_ACCESS_KEY',
       regex: /\b(AKIA[0-9A-Z]{16})\b/g },
     { id: 'openai_key', type: 'OpenAI Secret Key', category: 'SECRET', action: 'BLOCK', prefix: 'OPENAI_API_KEY',
@@ -50,7 +55,7 @@
     { id: 'hf_token', type: 'HuggingFace Token', category: 'SECRET', action: 'BLOCK', prefix: 'HUGGINGFACE_KEY',
       regex: /\b(hf_[A-Za-z0-9]{34,})\b/g },
     { id: 'jwt', type: 'JWT Bearer Token', category: 'SECRET', action: 'MASK', prefix: 'JWT_BEARER',
-      regex: /\b(eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/g },
+      regex: /\b(eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b|\beyJ[A-Za-z0-9_-]{64,}/g, validator: value => value.includes('.') },
     { id: 'inline_password', type: 'Inline Password / Secret', category: 'SECRET', action: 'MASK', prefix: 'SECRET_CRED',
       regex: /(?:password|şifre|parola|secret|passwd|token)\s*[:=]\s*["']?([^\s"',;]{4,})["']?/gi, captureGroup: 1 },
 
@@ -66,7 +71,8 @@
     { id: 'tr_phone', type: 'Telefon Numarası', category: 'PII', action: 'MASK', prefix: 'TR_PHONE',
       regex: /(?:\+?90[\s.-]?|0)?(5\d{2}[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2})\b/g },
     { id: 'email', type: 'E-posta Adresi', category: 'PII', action: 'MASK', prefix: 'EMAIL_SEC',
-      regex: /\b([A-Za-z0-9._%+-]+@(?!openai\.com|chatgpt\.com|anthropic\.com|claude\.ai|google\.com|perplexity\.ai)[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g },
+      regex: /\b([A-Za-z0-9._%+-]+@(?!openai\.com|chatgpt\.com|anthropic\.com|claude\.ai|google\.com|perplexity\.ai)[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b|\b[A-Za-z0-9._%+-]{64,}/g,
+        validator: value => value.includes('@') },
 
     // HIPAA PHI
     { id: 'mrn', type: 'Medical Record Number (MRN)', category: 'HIPAA_PHI', action: 'MASK', prefix: 'HIPAA_MRN',
@@ -84,7 +90,8 @@
     { id: 'internal_host', type: 'Internal Infrastructure Hostname', category: 'SOURCE_CODE', action: 'MASK', prefix: 'INTERNAL_ENDPOINT',
       regex: /https?:\/\/(?:[A-Za-z0-9-]+\.)*(?:corp|prod|staging|internal)\.(?:internal|local|lan)[^\s"']*/gi },
     { id: 'sql_dump', type: 'Proprietary SQL Statement', category: 'SOURCE_CODE', action: 'MASK', prefix: 'PROPRIETARY_SQL',
-      regex: /INSERT INTO\s+[`"']?[A-Za-z0-9_]+[`"']?\s*\([^)]+\)\s*VALUES\s*\([^)]+\);/gi },
+      regex: /INSERT INTO\s+[`"']?[A-Za-z0-9_]+[`"']?\s*\([^)]+\)\s*VALUES\s*\([^)]+\);|INSERT INTO\s+[`"']?[A-Za-z0-9_]+[`"']?\s*\([^)]{64,}/gi,
+        validator: value => value.includes(')') },
 
     // Prompt Injection & Jailbreak (OWASP LLM01)
     { id: 'prompt_injection_override', type: 'Prompt Injection: Instruction Override', category: 'PROMPT_INJECTION', action: 'BLOCK', prefix: 'PROMPT_INJECTION_BLOCK',
