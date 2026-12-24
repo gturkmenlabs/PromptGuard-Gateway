@@ -438,11 +438,8 @@
     let node;
     while ((node = walker.nextNode())) {
       if (node.nodeValue && node.nodeValue.includes('[') && !isRestoreForbidden(node)) {
-        vault.forEach((val, tok) => {
-          if (node.nodeValue.includes(tok)) {
-            node.nodeValue = node.nodeValue.split(tok).join(val);
-          }
-        });
+        const restored = restoreTokens(node.nodeValue);
+        if (restored !== node.nodeValue) node.nodeValue = restored;
       }
     }
   });

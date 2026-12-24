@@ -27,8 +27,13 @@
       if (this.originalToToken.has(original)) {
         return this.originalToToken.get(original);
       }
-      const randomSuffix = Math.random().toString(36).substring(2, 6).toUpperCase();
-      const token = `[${prefix}_TOKEN_${randomSuffix}]`;
+      // Tokens must be unique within the vault: a reused one would restore the wrong value.
+      let length = 4;
+      let token;
+      do {
+        const randomSuffix = Math.random().toString(36).substring(2, 2 + length++).toUpperCase();
+        token = `[${prefix}_TOKEN_${randomSuffix}]`;
+      } while (this.tokenToOriginal.has(token));
       this.tokenToOriginal.set(token, original);
       this.originalToToken.set(original, token);
       this.counters.masked++;
