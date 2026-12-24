@@ -145,19 +145,76 @@ const INJECTION_PATTERNS = [
   /<\|(?:im_start|im_end|endoftext|system|user|assistant)\|>/i
 ];
 
+function isValidLuhn(value) {
+  const digits = value.replace(/[ -]/g, '');
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    let digit = Number(digits[digits.length - 1 - i]);
+    if (i % 2 === 1) digit = digit > 4 ? digit * 2 - 9 : digit * 2;
+    sum += digit;
+  }
+  return sum % 10 === 0;
+}
+
+// ISO 13616 mod-97 checksum.
+function isValidIban(value) {
+  const compact = value.replace(/ /g, '');
+  if (compact.length < 15 || compact.length > 34) return false;
+  let remainder = 0;
+  for (const char of compact.slice(4) + compact.slice(0, 4)) {
+    const number = parseInt(char, 36);
+    remainder = (remainder * (number > 9 ? 100 : 10) + number) % 97;
+  }
+  return remainder === 1;
+}
+
+const hasDigit = value => /\d/.test(value);
+
+// Order matters: each rule sees the text left by the rules above it, so values
+// that contain other values (a database URI holds something like an email) come
+// first. The proxy scans raw JSON, so a match must not run past a backslash or
+// quote unless the whole value is known to be inside one string.
+// A rule with a capture group masks only the group, which must end the match.
 const SECRET_PATTERNS = [
-  { name: 'OpenAI Secret Key', regex: /\b(sk-proj-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9]{20,})\b/g, prefix: 'OPENAI_KEY' },
-  { name: 'Anthropic Key', regex: /\b(sk-ant-[A-Za-z0-9_-]{20,})\b/g, prefix: 'ANTHROPIC_KEY' },
-  { name: 'GitHub PAT', regex: /\b(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{30,})\b/g, prefix: 'GITHUB_PAT' },
-  { name: 'AWS Access Key', regex: /\b(AKIA[0-9A-Z]{16})\b/g, prefix: 'AWS_KEY' },
+  { name: 'SQL Statement', regex: /INSERT INTO\s+(?:\\?["'`])?\w+(?:\\?["'`])?\s*\([^()]+\)\s*VALUES\s*\([^()]+\);/gi, prefix: 'PROPRIETARY_SQL' },
+  { name: 'Private Key', regex: /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY(?: BLOCK)?-----(?:[^-]|-(?!----))*-----END (?:[A-Z]+ )?PRIVATE KEY(?: BLOCK)?-----/g, prefix: 'PRIVATE_KEY' },
+  { name: 'Database URI', regex: /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb|rediss?)(?:\+[a-z0-9]+)?:\/\/[^\s"'\\<>:@/]{0,128}:[^\s"'\\<>]{1,256}@[^\s"'\\<>@]+/gi, prefix: 'DB_URI' },
+  { name: 'Internal Hostname', regex: /https?:\/\/(?:[A-Za-z0-9-]+\.)*(?:corp|prod|staging|internal)\.(?:internal|local|lan)\b[^\s"'\\]*/gi, prefix: 'INTERNAL_ENDPOINT' },
+
+  { name: 'OpenAI Secret Key', regex: /\b(?:sk-proj-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9]{20,})\b/g, prefix: 'OPENAI_KEY' },
+  { name: 'Anthropic Key', regex: /\bsk-ant-[A-Za-z0-9_-]{20,}\b/g, prefix: 'ANTHROPIC_KEY' },
+  { name: 'GitHub PAT', regex: /\b(?:ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{30,})\b/g, prefix: 'GITHUB_PAT' },
+  { name: 'AWS Access Key', regex: /\bAKIA[0-9A-Z]{16}\b/g, prefix: 'AWS_KEY' },
+  { name: 'Google API Key', regex: /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g, prefix: 'GOOGLE_KEY' },
+  { name: 'HuggingFace Token', regex: /\bhf_[A-Za-z0-9]{34,}\b/g, prefix: 'HUGGINGFACE_KEY' },
+  { name: 'JWT', regex: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, prefix: 'JWT' },
+  // Needs a digit or symbol, so code such as `password: string` is left alone.
+  { name: 'Inline Password', regex: /(?:password|passwd|şifre|parola)\s*[:=]\s*(?:\\?["'])?((?:[^\s"',;\\]|\\\\){6,})/gi, prefix: 'PASSWORD',
+    validator: value => !value.startsWith('[') && /[\d!@#$%^*+?~]/.test(value), skipInForms: true },
+  // Also needs a letter, so counts such as `max_token=128000` are left alone.
+  { name: 'Inline Secret', regex: /(?:secret|token)\s*[:=]\s*(?:\\?["'])?([^\s"',;\\]{8,})/gi, prefix: 'SECRET',
+    validator: value => !value.startsWith('[') && hasDigit(value) && /[a-z]/i.test(value), skipInForms: true },
+
+  // IBAN comes before the number rules: its digit groups look like a card.
+  { name: 'IBAN', regex: /\b(?:TR\d{2}(?: ?\d{4}){5} ?\d{2}|[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?)\b/g, prefix: 'IBAN', validator: isValidIban },
   { name: 'Credit Card', regex: /\b(?:\d{4}[ -]?){3}\d{4}\b/g, prefix: 'CREDIT_CARD' },
-  { name: 'TCKN', regex: /\b([1-9]\d{10})\b/g, prefix: 'TR_TCKN' },
-  { name: 'Email Address', regex: /\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g, prefix: 'PII_EMAIL' }
+  { name: 'Credit Card', regex: /\b3[47]\d{2}[ -]?\d{6}[ -]?\d{5}\b/g, prefix: 'CREDIT_CARD', validator: isValidLuhn },
+  { name: 'US SSN', regex: /(?<![\w-])(?!000|666)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![\w-])/g, prefix: 'US_SSN' },
+  { name: 'TCKN', regex: /\b[1-9]\d{10}\b/g, prefix: 'TR_TCKN' },
+  // The last form is a bare 10-digit number, skipped when it is a JSON number:
+  // replacing that would break the request body.
+  { name: 'Phone Number', regex: /(?<![\w.+-])(?:(?:\+90[ .-]?|90[ .-]|0[ -]?)\(?5\d{2}\)?[ .-]?\d{3}[ .-]?\d{2}[ .-]?\d{2}|5\d{2}[ .-]\d{3}[ .-]\d{2}[ .-]?\d{2}|(?<!"\s?:\s?)5\d{9})(?![\w-])/g, prefix: 'TR_PHONE' },
+  { name: 'Email Address', regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, prefix: 'PII_EMAIL' },
+
+  { name: 'Medical Record Number', regex: /\b(?:MRN|MR#|Patient ID|Hasta No)[:\s#-]*([A-Z0-9-]{5,12})\b/gi, prefix: 'HIPAA_MRN', validator: hasDigit },
+  { name: 'ICD-10 Code', regex: /\b(?:ICD-10|Diagnosis Code|Tanı Kodu)[:\s]*([A-TV-Z][0-9][0-9AB](?:\.[0-9A-KXZ]{1,4})?)\b/gi, prefix: 'ICD10_CODE' },
+  { name: 'Unreleased Financials', regex: /\b(?:Q[1-4]\s*(?:Revenue|EBITDA|ARR|MRR|Net Income)|FY2[4-9]\s*(?:Projections|Guidance|EBITDA))[:\s]*\$?\d+(?:[.,]\d+)*(?:\s*(?:Million|Billion|USD|M|B|K)\b)?/gi, prefix: 'CONFIDENTIAL_FINANCIAL' },
+  { name: 'Deal Valuation', regex: /\b(?:Acquisition price|Valuation target|Series [A-E] valuation|Term sheet value)[:\s]*\$?\d+(?:[.,]\d+)*\s*(?:Million|Billion|M|B)\b/gi, prefix: 'MA_VALUATION' }
 ];
 
 // `vault` maps token -> original. Use a new one per request or connection: a
 // shared vault would let one client restore values masked for another.
-function scanPayload(text, vault, countRequest = true) {
+function scanPayload(text, vault, countRequest = true, isForm = false) {
   if (countRequest) stats.requestsIntercepted++;
   let blocked = false;
   let blockReason = null;
@@ -176,15 +233,30 @@ function scanPayload(text, vault, countRequest = true) {
 
   // Check secrets/PII
   for (const pattern of SECRET_PATTERNS) {
-    pattern.regex.lastIndex = 0;
-    let match;
-    while ((match = pattern.regex.exec(text)) !== null) {
-      const val = match[0];
-      findings.push({ type: pattern.name, val });
-      const synthetic = `[${pattern.prefix}_TOKEN_${Math.random().toString(36).substring(2, 6).toUpperCase()}]`;
-      vault.set(synthetic, val);
-      sanitized = sanitized.split(val).join(synthetic);
-      stats.tokensMasked++;
+    if (isForm && pattern.skipInForms) continue;
+    const tokens = new Map();
+    const mask = value => {
+      if (!tokens.has(value)) {
+        const synthetic = `[${pattern.prefix}_TOKEN_${Math.random().toString(36).substring(2, 6).toUpperCase()}]`;
+        // The value may already hold a token from an earlier rule. Store the
+        // original text, so restoring does not depend on the order of the vault.
+        const val = value.includes('_TOKEN_') ? detokenizeWithVault(value, vault) : value;
+        findings.push({ type: pattern.name, val });
+        vault.set(synthetic, val);
+        tokens.set(value, synthetic);
+        stats.tokensMasked++;
+      }
+      return tokens.get(value);
+    };
+    sanitized = sanitized.replace(pattern.regex, (match, group) => {
+      const value = typeof group === 'string' ? group : match;
+      if (pattern.validator && !pattern.validator(value)) return match;
+      return match.slice(0, match.length - value.length) + mask(value);
+    });
+    // Mask repeats that lack the rule's context, such as a password used again
+    // later. Short values are left out: they also occur inside unrelated text.
+    for (const [value, synthetic] of tokens) {
+      if (value.length >= 8) sanitized = sanitized.split(value).join(synthetic);
     }
   }
 
@@ -210,11 +282,12 @@ function messageText(content) {
   return content.map(part => part?.text).filter(text => typeof text === 'string').join('\n');
 }
 
-function sanitizeProxyBody(body, vault) {
+function sanitizeProxyBody(body, vault, isForm) {
   // Scan the original wire text directly. Parsing and re-serializing arbitrary
   // application JSON can invalidate signatures, proof tokens and opaque fields
   // used by first-party web clients even when no sensitive value was found.
-  const scan = scanPayload(body, vault, false);
+  // For the same reason, `token=` in a form body is a field, not prompt text.
+  const scan = scanPayload(body, vault, false, isForm);
   return {
     blocked: scan.blocked,
     blockReason: scan.blockReason,
@@ -666,7 +739,7 @@ inspectionProxy.onRequest((ctx, callback) => {
     if (rawBody.length === 0) return endCallback();
     stats.requestsIntercepted++;
 
-    const result = sanitizeProxyBody(rawBody.toString('utf8'), requestVault);
+    const result = sanitizeProxyBody(rawBody.toString('utf8'), requestVault, contentType.includes('x-www-form-urlencoded'));
 
     if (result.blocked) {
       requestCtx.proxyToClientResponse.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });

@@ -58,6 +58,49 @@ api /v1/chat/completions '{"messages":[{"role":"user","content":[{"type":"text",
 check 'content parts are masked' $((BEFORE + 1)) "$(masked)"
 check 'content parts are restored' yes "$(has 10000000146 "$T/parts.txt")"
 
+# Every data type the daemon claims to mask. Values are made up; the checksums are valid.
+scan() { api /v1/scan "{\"text\":\"$1\"}" | grep -o '"sanitized":"[^"]*"'; }
+masks() { # name, text, value that must go, token that must replace it
+  scan "$2" > "$T/scan.txt"
+  check "$1 is masked" 'no yes' "$(has "$3" "$T/scan.txt") $(has "[$4_TOKEN_" "$T/scan.txt")"
+}
+keeps() { scan "$2" > "$T/scan.txt"; check "$1 is left alone" yes "$(has "\"$2\"" "$T/scan.txt")"; }
+JWT=eyJhbGciOiJub25lIn0.eyJzdWIiOiJ2ZXJpZnkifQ.c2lnbmF0dXJl
+A10=abcdefghij
+masks 'SSN' 'ssn 123-45-6789' 123-45-6789 US_SSN
+masks 'IBAN' 'iban TR330006100519786457841326' 0006100519786457841326 IBAN
+masks 'spaced IBAN' 'TR33 0006 1005 1978 6457 8413 26 Ali' '8413 26' IBAN
+masks 'database URI' 'use postgres://u:parola@host/x' parola@host DB_URI
+masks 'database URI with a domain' 'postgres://u:parola@db.example.com/x' parola DB_URI
+check 'database URI is not called an email' no "$(has PII_EMAIL "$T/scan.txt")"
+masks 'private key' '-----BEGIN RSA PRIVATE KEY-----\nRkFLRQ==\n-----END RSA PRIVATE KEY-----' RkFLRQ PRIVATE_KEY
+masks 'Google key' "AIza$A10$A10${A10}abcde" AIza GOOGLE_KEY
+masks 'HuggingFace token' "hf_$A10$A10${A10}abcde" hf_ HUGGINGFACE_KEY
+masks 'JWT' "auth $JWT" eyJ JWT
+masks 'inline password' 'DB_PASSWORD=hunter22 then hunter22' hunter22 PASSWORD
+masks 'inline token' 'api_token: abc12345xyz' abc12345xyz SECRET
+masks 'Amex card' 'card 378282246310005' 378282246310005 CREDIT_CARD
+masks 'phone' 'ara 0555 123 45 67' '123 45 67' TR_PHONE
+masks 'bare phone' 'tel: 5551234567' 5551234567 TR_PHONE
+masks 'patient number' 'Hasta No: AB-12345' AB-12345 HIPAA_MRN
+masks 'ICD-10 code' 'ICD-10: E11.9' E11.9 ICD10_CODE
+masks 'financials' 'Q3 Revenue: $1,250 Million' 1,250 CONFIDENTIAL_FINANCIAL
+masks 'valuation' 'Valuation target: $40M' 40M MA_VALUATION
+masks 'internal host' 'http://api.corp.internal/v1' api.corp INTERNAL_ENDPOINT
+masks 'SQL dump' 'INSERT INTO t (a) VALUES (7);' 'VALUES' PROPRIETARY_SQL
+keeps 'IBAN with a bad checksum' 'TR330006100519786457841327'
+keeps 'code about passwords' 'password: string; token: number; max_token=128000'
+keeps 'ordinary numbers' 'order 2024-11-0042, ts 1735123456789, v 5.551.234'
+keeps 'patient ID column' 'patient id column'
+
+# The same rules on raw JSON in the proxy: the body must stay valid and come back unchanged.
+RAW='{"phone":5551234567,"prompt":"ssn 123-45-6789, \"TR330006100519786457841326\", password: \"hunter22\" postgres://u:parola@db.example.com/x\nend"}'
+check 'mixed prompt is forwarded' 200 "$(send "$RAW")"
+tail -n 1 "$T/upstream.txt" > "$T/last.txt"
+check 'upstream sees none of the values' 'no no no no' "$(has 123-45-6789 "$T/last.txt") $(has TR33 "$T/last.txt") $(has hunter22 "$T/last.txt") $(has parola "$T/last.txt")"
+check 'upstream gets valid JSON' yes "$(node -e 'JSON.parse(require("fs").readFileSync(process.argv[1]))' "$T/last.txt" 2>/dev/null && echo yes || echo no)"
+check 'client gets the mixed prompt back' "$RAW" "$(cat "$T/reply.txt")"
+
 check 'value is not logged' no "$(has "$SECRET" "$T/daemon.log")"
 [ $FAIL = 0 ] || cat "$T/daemon.log"
 exit $FAIL
