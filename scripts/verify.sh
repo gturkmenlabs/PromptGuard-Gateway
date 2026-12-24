@@ -127,6 +127,24 @@ tail -n 1 "$T/upstream.txt" > "$T/last.txt"
 check 'upstream sees none of the many values' no "$(has '@example.com' "$T/last.txt")"
 check 'client gets the many values back' yes "$(cmp -s "$T/big.json" "$T/reply.txt" && echo yes || echo no)"
 
+# The extension and web SDK scan in the page, where a slow scan freezes the tab.
+cat > "$T/page-scan.mjs" <<'JS'
+import fs from 'node:fs';
+const self = {}, window = {}, document = { readyState: 'loading', addEventListener() {}, getElementById: () => null };
+new Function('self', fs.readFileSync('extension/promptguard-core.js', 'utf8'))(self);
+new Function('window', 'document', 'console', fs.readFileSync('public/promptguard-web.js', 'utf8'))(window, document, { log() {} });
+const scan = { extension: self.PromptGuardCore.sanitize, SDK: window.PromptGuard.scan }[process.argv[2]];
+for (const unit of ['a.', 'eyJ-', 'redis://a:', '-----BEGIN PRIVATE KEY-----', 'INSERT INTO a (b']) {
+  const text = unit.repeat(400000 / unit.length);
+  if (scan(text, new Map()).sanitized !== text) throw new Error(`${unit} was changed`);
+}
+const { sanitized } = scan(`${'a.'.repeat(200000)} mail verify@example.com`, new Map());
+console.log(sanitized.includes('[EMAIL_SEC') && !sanitized.includes('verify@') ? 'yes' : 'no');
+JS
+for surface in extension SDK; do
+  check "$surface scans long text in time" yes "$(timeout 10 node "$T/page-scan.mjs" $surface 2>&1)"
+done
+
 check 'value is not logged' no "$(has "$SECRET" "$T/daemon.log")"
 [ $FAIL = 0 ] || cat "$T/daemon.log"
 exit $FAIL
