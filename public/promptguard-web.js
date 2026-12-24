@@ -49,6 +49,28 @@
       return restored;
     }
 
+    // Restores a reply that arrives in chunks. A token can be cut in two, so the text
+    // from the last `[` waits for the next chunk while it could still become a token.
+    createStreamRestorer() {
+      let carry = '';
+      return {
+        write: chunk => {
+          const text = carry + chunk;
+          const start = text.lastIndexOf('[');
+          const tail = start === -1 ? '' : text.slice(start);
+          const isPartial = tail && [...this.tokenToOriginal.keys()]
+            .some(token => token !== tail && token.startsWith(tail));
+          carry = isPartial ? tail : '';
+          return this.detokenize(text.slice(0, text.length - carry.length));
+        },
+        end: () => {
+          const text = carry;
+          carry = '';
+          return text;
+        }
+      };
+    }
+
     clear() {
       this.tokenToOriginal.clear();
       this.originalToToken.clear();
@@ -292,17 +314,20 @@
           const reader = response.body.getReader();
           const decoder = new TextDecoder();
           const encoder = new TextEncoder();
+          const restorer = vault.createStreamRestorer();
 
           const transformedStream = new ReadableStream({
             async start(controller) {
               function push() {
                 reader.read().then(({ done, value }) => {
                   if (done) {
+                    const tail = restorer.write(decoder.decode()) + restorer.end();
+                    if (tail) controller.enqueue(encoder.encode(tail));
                     controller.close();
                     return;
                   }
                   const chunk = decoder.decode(value, { stream: true });
-                  const restored = vault.detokenize(chunk);
+                  const restored = restorer.write(chunk);
                   controller.enqueue(encoder.encode(restored));
                   push();
                 }).catch(err => controller.error(err));
