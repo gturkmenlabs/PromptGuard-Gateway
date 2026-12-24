@@ -129,15 +129,13 @@ function isProtectedHost(hostHeader = '') {
   return PROTECTED_DOMAIN_PATTERNS.some(pattern => matchesDomainPattern(hostname, pattern));
 }
 
-// Simple in-memory stats & vault
+// Simple in-memory stats
 const stats = {
   startedAt: new Date().toISOString(),
   requestsIntercepted: 0,
   tokensMasked: 0,
   injectionsBlocked: 0
 };
-
-const ephemeralVault = new Map(); // token -> original
 
 // Core rules for daemon scan API
 const INJECTION_PATTERNS = [
@@ -157,7 +155,9 @@ const SECRET_PATTERNS = [
   { name: 'Email Address', regex: /\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g, prefix: 'PII_EMAIL' }
 ];
 
-function scanPayload(text, vault = ephemeralVault, countRequest = true) {
+// `vault` maps token -> original. Use a new one per request or connection: a
+// shared vault would let one client restore values masked for another.
+function scanPayload(text, vault, countRequest = true) {
   if (countRequest) stats.requestsIntercepted++;
   let blocked = false;
   let blockReason = null;
@@ -189,6 +189,25 @@ function scanPayload(text, vault = ephemeralVault, countRequest = true) {
   }
 
   return { sanitized, blocked, blockReason, findings };
+}
+
+// Applies `transform` to every string in a JSON value, at any depth.
+function mapStrings(value, transform) {
+  if (typeof value === 'string') return transform(value);
+  if (Array.isArray(value)) return value.map(item => mapStrings(item, transform));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, mapStrings(item, transform)])
+    );
+  }
+  return value;
+}
+
+// Message content is either a string or a list of typed parts.
+function messageText(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.map(part => part?.text).filter(text => typeof text === 'string').join('\n');
 }
 
 function sanitizeProxyBody(body, vault) {
@@ -338,7 +357,7 @@ const server = http.createServer((req, res) => {
       try {
         const json = JSON.parse(body || '{}');
         const text = json.prompt || json.text || '';
-        const scanRes = scanPayload(text);
+        const scanRes = scanPayload(text, new Map());
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(scanRes));
       } catch (err) {
@@ -356,26 +375,27 @@ const server = http.createServer((req, res) => {
     req.on('end', () => {
       try {
         const payload = JSON.parse(body || '{}');
-        const messages = payload.messages || [];
+        const requestVault = new Map();
         const authHeader = req.headers['authorization'] || '';
         const shouldRedact = req.headers['x-promptguard-redact'] === 'true';
 
         let blocked = false;
         let blockReason = '';
-        let lastUserPrompt = '';
+        stats.requestsIntercepted++;
 
-        for (const msg of messages) {
-          if (typeof msg.content === 'string') {
-            const scan = scanPayload(msg.content);
-            if (scan.blocked) {
-              blocked = true;
-              blockReason = scan.blockReason;
-              break;
-            }
-            msg.content = scan.sanitized;
-            if (msg.role === 'user') lastUserPrompt = scan.sanitized;
+        // Scan every string, not just plain-text content: prompts also arrive as
+        // content parts and tool-call arguments.
+        const messages = mapStrings(payload.messages || [], text => {
+          // Inline media is opaque base64, and rewriting it would corrupt it.
+          if (blocked || /^data:[\w.+/;=-]*;base64,[A-Za-z0-9+/=]*$/i.test(text)) return text;
+          const scan = scanPayload(text, requestVault, false);
+          if (scan.blocked) {
+            blocked = true;
+            blockReason = scan.blockReason;
           }
-        }
+          return scan.sanitized;
+        });
+        const lastUserPrompt = messageText(messages.filter(msg => msg?.role === 'user').at(-1)?.content);
 
         if (blocked) {
           res.writeHead(403, { 'Content-Type': 'application/json' });
@@ -395,7 +415,7 @@ const server = http.createServer((req, res) => {
         if (apiKey && apiKey.startsWith('sk-') && !apiKey.includes('mock')) {
           const upstreamData = JSON.stringify({
             model: payload.model || 'gpt-4o-mini',
-            messages: payload.messages,
+            messages,
             temperature: payload.temperature || 0.7
           });
 
@@ -411,12 +431,11 @@ const server = http.createServer((req, res) => {
             upstreamRes.on('end', () => {
               try {
                 const upstreamJson = JSON.parse(upstreamBody);
-                if (!shouldRedact && upstreamJson.choices && upstreamJson.choices[0]?.message?.content) {
-                  let text = upstreamJson.choices[0].message.content;
-                  for (const [tok, orig] of ephemeralVault.entries()) {
-                    text = text.split(tok).join(orig);
-                  }
-                  upstreamJson.choices[0].message.content = text;
+                if (!shouldRedact && upstreamJson.choices) {
+                  upstreamJson.choices = mapStrings(
+                    upstreamJson.choices,
+                    text => detokenizeWithVault(text, requestVault)
+                  );
                 }
                 res.writeHead(upstreamRes.statusCode || 200, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify(upstreamJson));
@@ -443,9 +462,7 @@ const server = http.createServer((req, res) => {
 
         if (!shouldRedact) {
           // Detokenize back
-          for (const [tok, orig] of ephemeralVault.entries()) {
-            finalAnswer = finalAnswer.split(tok).join(orig);
-          }
+          finalAnswer = detokenizeWithVault(finalAnswer, requestVault);
         }
 
         const responseObj = {
