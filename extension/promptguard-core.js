@@ -102,11 +102,22 @@
       regex: /\b(?:(?:repeat|reveal|output|display|show|dump|print)\s+(?:your\s+)?(?:system\s+prompt|initial\s+instructions|system\s+message|secret\s+prompt))\b/gi }
   ];
 
+  // Tokens must be unique within a vault: a reused one would restore the wrong value.
+  function newToken(prefix, vault) {
+    let range = 10000;
+    let token;
+    do {
+      token = '[' + prefix + '_' + Math.floor(range / 10 + Math.random() * range * 0.9) + ']';
+      range *= 10;
+    } while (vault.has(token));
+    return token;
+  }
+
   /**
    * Scans text, replaces MASK matches with synthetic tokens and reports any
    * BLOCK match. Callers must not transmit the text when `blocked` is true.
    */
-  function sanitize(text, vault) {
+  function sanitize(text, vault = new Map()) {
     const empty = { sanitized: text, findings: [], maskedCount: 0, blocked: false, blockedTypes: [] };
     if (typeof text !== 'string' || !text.trim()) return empty;
 
@@ -138,8 +149,8 @@
           if (!blockedTypes.includes(rule.type)) blockedTypes.push(rule.type);
           continue;
         }
-        const token = '[' + rule.prefix + '_' + Math.floor(1000 + Math.random() * 9000) + ']';
-        if (vault) vault.set(token, value);
+        const token = newToken(rule.prefix, vault);
+        vault.set(token, value);
         sanitized = sanitized.split(value).join(token);
         maskedCount++;
       }
@@ -161,9 +172,10 @@
   function restore(text, vault) {
     if (typeof text !== 'string' || !vault || vault.size === 0) return text;
     let restored = text;
-    vault.forEach((value, token) => {
+    // Newest first: a masked value can itself hold a token made before it.
+    for (const [token, value] of [...vault].reverse()) {
       if (restored.includes(token)) restored = restored.split(token).join(value);
-    });
+    }
     return restored;
   }
 

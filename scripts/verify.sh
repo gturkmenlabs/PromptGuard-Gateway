@@ -141,7 +141,23 @@ for (const unit of ['a.', 'eyJ-', 'redis://a:', '-----BEGIN PRIVATE KEY-----', '
 const { sanitized } = scan(`${'a.'.repeat(200000)} mail verify@example.com`, new Map());
 console.log(sanitized.includes('[EMAIL_SEC') && !sanitized.includes('verify@') ? 'yes' : 'no');
 JS
+cat > "$T/page-restore.mjs" <<'JS'
+import fs from 'node:fs';
+const self = {}, window = {}, document = { readyState: 'loading', addEventListener() {}, getElementById: () => null };
+new Function('self', fs.readFileSync('extension/promptguard-core.js', 'utf8'))(self);
+new Function('window', 'document', 'console', fs.readFileSync('public/promptguard-web.js', 'utf8'))(window, document, { log() {} });
+const vault = new Map(), core = self.PromptGuardCore, sdk = window.PromptGuard;
+const [scan, restore] = process.argv[2] === 'SDK'
+  ? [sdk.scan, sdk.detokenize]
+  : [text => core.sanitize(text, vault), text => core.restore(text, vault)];
+// More values than the shortest extension token has numbers, then a value inside another.
+const part = 'eyJ' + 'a'.repeat(10);
+const texts = [Array.from({ length: 10000 }, (_, i) => `person${i}@example.com`).join(' '), `token=x-${part}.${part}.${part}`];
+const masked = texts.map(text => scan(text).sanitized);
+console.log(masked.every((text, i) => text !== texts[i] && restore(text) === texts[i]) ? 'yes' : 'no');
+JS
 for surface in extension SDK; do
+  check "$surface restores every value" yes "$(timeout 30 node "$T/page-restore.mjs" $surface 2>&1)"
   check "$surface scans long text in time" yes "$(timeout 10 node "$T/page-scan.mjs" $surface 2>&1)"
 done
 
