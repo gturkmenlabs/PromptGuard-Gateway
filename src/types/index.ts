@@ -74,14 +74,6 @@ export interface CustomDlpRule {
   enabled: boolean;
 }
 
-export interface TamperSimulationState {
-  isTampered: boolean;
-  tamperedSequence: number | null;
-  originalValue: string | null;
-  corruptedValue: string | null;
-  detectedAtSequence: number | null;
-}
-
 export interface DepartmentMetric {
   department: string;
   userCount: number;

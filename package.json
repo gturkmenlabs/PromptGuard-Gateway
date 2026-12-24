@@ -15,12 +15,10 @@
   },
   "dependencies": {
     "canvas-confetti": "^1.9.4",
-    "clsx": "^2.1.1",
     "http-mitm-proxy": "^1.1.0",
     "lucide-react": "^1.37.0",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8",
-    "tailwind-merge": "^3.6.0"
+    "react-dom": "^19.2.8"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.3",

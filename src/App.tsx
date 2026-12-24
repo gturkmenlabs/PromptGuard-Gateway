@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Navbar, ActiveTab } from './components/layout/Navbar';
 import { LiveProxySimulator } from './components/simulator/LiveProxySimulator';
 import { CisoDashboard } from './components/dashboard/CisoDashboard';
