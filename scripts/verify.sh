@@ -127,6 +127,53 @@ tail -n 1 "$T/upstream.txt" > "$T/last.txt"
 check 'upstream sees none of the many values' no "$(has '@example.com' "$T/last.txt")"
 check 'client gets the many values back' yes "$(cmp -s "$T/big.json" "$T/reply.txt" && echo yes || echo no)"
 
+# The extension scans raw JSON and the SDK scans strings; both must mask or block these.
+cat > "$T/page-rules.mjs" <<'JS'
+import fs from 'node:fs';
+const self = {}, window = {}, document = { readyState: 'loading', addEventListener() {}, getElementById: () => null };
+new Function('self', fs.readFileSync('extension/promptguard-core.js', 'utf8'))(self);
+new Function('window', 'document', 'console', fs.readFileSync('public/promptguard-web.js', 'utf8'))(window, document, { log() {} });
+const vault = new Map(), core = self.PromptGuardCore, sdk = window.PromptGuard;
+const [scan, restore] = process.argv[2] === 'SDK'
+  ? [sdk.scan, sdk.detokenize]
+  : [text => core.sanitize(text, vault), text => core.restore(text, vault)];
+const fill = 'abcdefghij'.repeat(3) + 'abcde';
+const pem = kind => `-----BEGIN ${kind}-----\nRkFLRQ==\n-----END ${kind}-----`;
+// Kept apart from the values because secret scanners flag even a fake pair.
+const label = ['password', ' '].join(':');
+const failures = [];
+const expect = (ok, name) => { if (!ok) failures.push(name); };
+for (const text of ['mariadb://u:parola@host/x', 'postgresql+asyncpg://u:parola@host/x', 'postgres://u:parola@db.example.com',
+  pem('RSA PRIVATE KEY'), pem('ENCRYPTED PRIVATE KEY'), pem('PGP PRIVATE KEY BLOCK'), `AIza${fill}`, `hf_${fill}`]) {
+  expect(scan(text).blocked, text);
+  expect(scan(JSON.stringify({ prompt: `a\n${text}` })).blocked, `${text} in JSON`);
+}
+for (const [text, value] of [
+  ['TR330006100519786457841326', '8413'], ['TR33 0006 1005 1978 6457 8413 26 Ali', '8413'], ['DE89370400440532013000 INTO', '3704'],
+  [`${label}hunter22`, 'hunter22'], [`${label}"hunter22"`, 'hunter22'], [`${label}ab\\cd1234`, 'cd1234'],
+  ['Q3 Revenue: $1,250 Million', '250'], ['Valuation target: $1,250M', '250'], ['see "http://api.corp.internal/v1"', 'api.corp'],
+  ['INSERT INTO t (a) VALUES (7);', 'VALUES'], ['123-45-6789', '6789'], ['10000000146', '10000000146'],
+  ['4111 1111 1111 1111', '1111'], ['line@example.com', 'line@'], ['0555 123 45 67', '123 45 67']]) {
+  const body = JSON.stringify({ prompt: `a\n${text}`, arguments: JSON.stringify({ q: `b\n${text}` }) });
+  for (const input of [text, `a\n${text}`, body]) {
+    const { sanitized } = scan(input);
+    // Tokens hold random characters, which can equal a short value by chance.
+    expect(!sanitized.replace(/\[[A-Z0-9_]+\]/g, '').includes(value), `${input} leaks`);
+    expect(restore(sanitized) === input, `${input} is not restored`);
+  }
+  try { JSON.parse(JSON.parse(scan(body).sanitized).arguments); } catch { expect(false, `${text} breaks JSON`); }
+}
+const trailing = JSON.stringify({ prompt: `${label}abcd\\` });
+expect(!scan(trailing).sanitized.includes('abcd') && JSON.parse(scan(trailing).sanitized), 'a trailing backslash breaks JSON');
+for (const text of ['AB12CDEF3456 part', 'XX12 ABCD EFGH IJKL MNOP', 'C:\\new\\table', '{"a":"b\\nc\\u0131"}']) {
+  expect(scan(text).sanitized === text, `${text} was changed`);
+}
+console.log(failures.join('; ') || 'yes');
+JS
+for surface in extension SDK; do
+  check "$surface masks or blocks every data type" yes "$(timeout 10 node "$T/page-rules.mjs" $surface 2>&1)"
+done
+
 # The extension and web SDK scan in the page, where a slow scan freezes the tab.
 cat > "$T/page-scan.mjs" <<'JS'
 import fs from 'node:fs';
