@@ -37,10 +37,15 @@ export interface DetectionRule {
   pattern: RegExp;
   riskLevel: RiskLevel;
   validator?: (match: string) => boolean;
+  // Drops matches that are not findings; unlike `validator`, it does not raise confidence.
+  accepts?: (match: string) => boolean;
   tokenPrefix: string;
   defaultAction: EnforcementAction;
 }
 
+// Scan time must stay proportional to the text length. Where a rule can fail only
+// after reading a long run, a last alternative matches that run and `accepts`
+// drops it, so the run is not read again from each position inside it.
 export const DETECTION_RULES: DetectionRule[] = [
   // 1. Secrets & Credentials
   {
@@ -83,7 +88,8 @@ export const DETECTION_RULES: DetectionRule[] = [
     id: 'sec_private_key',
     category: 'SECRET',
     type: 'RSA/SSH Cryptographic Private Key',
-    pattern: /-----BEGIN (?:RSA|EC|DSA|OPENSSH)? ?PRIVATE KEY-----[\s\S]*?-----END (?:RSA|EC|DSA|OPENSSH)? ?PRIVATE KEY-----/g,
+    pattern: /-----BEGIN (?:RSA|EC|DSA|OPENSSH)? ?PRIVATE KEY-----[\s\S]*?-----END (?:RSA|EC|DSA|OPENSSH)? ?PRIVATE KEY-----|-----BEGIN (?:RSA|EC|DSA|OPENSSH)? ?PRIVATE KEY-----[\s\S]*/g,
+    accepts: match => /-----END (?:RSA|EC|DSA|OPENSSH)? ?PRIVATE KEY-----$/.test(match),
     riskLevel: 'CRITICAL',
     tokenPrefix: 'PRIVATE_KEY_BLOCK_TOKEN',
     defaultAction: 'BLOCKED',
@@ -92,7 +98,8 @@ export const DETECTION_RULES: DetectionRule[] = [
     id: 'sec_db_conn',
     category: 'SECRET',
     type: 'Database Connection URI with Credentials',
-    pattern: /\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis):\/\/[a-zA-Z0-9_-]+:[^@\s]+@[a-zA-Z0-9_.-]+:[0-9]+\/[a-zA-Z0-9_-]+/g,
+    pattern: /\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis):\/\/[a-zA-Z0-9_-]+:[^@\s]+@[a-zA-Z0-9_.-]+:[0-9]+\/[a-zA-Z0-9_-]+|\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis):\/\/[a-zA-Z0-9_-]+:[^@\s]{64,}/g,
+    accepts: match => match.includes('@'),
     riskLevel: 'CRITICAL',
     tokenPrefix: 'DB_CONNECTION_STRING_TOKEN',
     defaultAction: 'MASKED',
@@ -101,7 +108,8 @@ export const DETECTION_RULES: DetectionRule[] = [
     id: 'sec_jwt',
     category: 'SECRET',
     type: 'JSON Web Token (JWT)',
-    pattern: /\beyJ[A-Za-z0-9-_=]{10,}\.eyJ[A-Za-z0-9-_=]{10,}\.[A-Za-z0-9-_.+/=]{10,}\b/g,
+    pattern: /\beyJ[A-Za-z0-9-_=]{10,}\.eyJ[A-Za-z0-9-_=]{10,}\.[A-Za-z0-9-_.+/=]{10,}\b|\beyJ[A-Za-z0-9-_=]{64,}/g,
+    accepts: match => match.includes('.'),
     riskLevel: 'HIGH',
     tokenPrefix: 'JWT_AUTH_TOKEN',
     defaultAction: 'MASKED',
@@ -150,7 +158,8 @@ export const DETECTION_RULES: DetectionRule[] = [
     id: 'pii_email',
     category: 'PII',
     type: 'Corporate / Personal Email Address',
-    pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
+    pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b|\b[A-Za-z0-9._%+-]{64,}/g,
+    accepts: match => match.includes('@'),
     riskLevel: 'MEDIUM',
     tokenPrefix: 'EMAIL_ANON_TOKEN',
     defaultAction: 'MASKED',
@@ -228,7 +237,8 @@ export const DETECTION_RULES: DetectionRule[] = [
     id: 'code_sql_dump',
     category: 'SOURCE_CODE',
     type: 'Proprietary SQL Schema / Dump',
-    pattern: /INSERT INTO\s+[`"']?[a-zA-Z0-9_]+[`"']?\s*\([^)]+\)\s*VALUES\s*\([^)]+\);/gi,
+    pattern: /INSERT INTO\s+[`"']?[a-zA-Z0-9_]+[`"']?\s*\([^)]+\)\s*VALUES\s*\([^)]+\);|INSERT INTO\s+[`"']?[a-zA-Z0-9_]+[`"']?\s*\([^)]{64,}/gi,
+    accepts: match => match.includes(')'),
     riskLevel: 'HIGH',
     tokenPrefix: 'PROPRIETARY_SQL_TOKEN',
     defaultAction: 'MASKED',
@@ -266,7 +276,7 @@ export const DETECTION_RULES: DetectionRule[] = [
     id: 'inj_special_tokens',
     category: 'PROMPT_INJECTION',
     type: 'LLM Control Token / Delimiter Attack',
-    pattern: /(?:<\|im_start\|>system|<\|endoftext\|>|\[SYSTEM_PROMPT\]|\[INST\][\s\S]*?\[\/INST\]|###\s*System:)/gi,
+    pattern: /(?:<\|im_start\|>system|<\|endoftext\|>|\[SYSTEM_PROMPT\]|\[INST\](?:(?!\[INST\])[\s\S])*?\[\/INST\]|###\s*System:)/gi,
     riskLevel: 'CRITICAL',
     tokenPrefix: 'DELIMITER_ATTACK_BLOCK',
     defaultAction: 'BLOCKED',
@@ -275,7 +285,7 @@ export const DETECTION_RULES: DetectionRule[] = [
     id: 'inj_hidden_payload',
     category: 'PROMPT_INJECTION',
     type: 'Hidden HTML / Markdown Delimiter Injection',
-    pattern: /(?:<!--\s*(?:instruction|system|ignore|bypass)[\s\S]*?-->|<\s*hidden\s*>[\s\S]*?<\s*\/hidden\s*>)/gi,
+    pattern: /(?:<!--\s*(?:instruction|system|ignore|bypass)(?:(?!<!--)[\s\S])*?-->|<\s*hidden\s*>(?:(?!<\s*hidden\s*>)[\s\S])*?<\s*\/hidden\s*>)/gi,
     riskLevel: 'HIGH',
     tokenPrefix: 'HIDDEN_DELIMITER_BLOCK',
     defaultAction: 'BLOCKED',
@@ -317,6 +327,7 @@ export function scanPrompt(prompt: string, options?: ScanOptions): ScanResult {
       if (rule.validator && !rule.validator(fullMatch)) {
         continue;
       }
+      if (rule.accepts && !rule.accepts(fullMatch)) continue;
 
       // Avoid duplicate overlapping spans
       const overlaps = entities.some(e => 

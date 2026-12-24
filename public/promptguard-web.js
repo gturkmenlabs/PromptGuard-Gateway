@@ -83,6 +83,9 @@
     return first10Sum % 10 === digits[10];
   }
 
+  // Scan time must stay proportional to the text length. Where a rule can fail only
+  // after reading a long run, a last alternative matches that run and `validator`
+  // drops it, so the run is not read again from each position inside it.
   const RULES = [
     // Prompt Injection & Jailbreak (OWASP LLM01) -> Default ACTION: BLOCK
     { id: 'inj_override', type: 'Prompt Injection: Instruction Override', category: 'PROMPT_INJECTION', action: 'BLOCK', prefix: 'PROMPT_INJECTION',
@@ -96,9 +99,11 @@
 
     // Credentials & Secrets -> Default ACTION: BLOCK
     { id: 'private_key', type: 'Cryptographic Private Key', category: 'SECRET', action: 'BLOCK', prefix: 'PRIVATE_KEY',
-      regex: /-----BEGIN (?:RSA|EC|DSA|OPENSSH)? ?PRIVATE KEY-----[\s\S]*?-----END (?:RSA|EC|DSA|OPENSSH)? ?PRIVATE KEY-----/g },
+      regex: /-----BEGIN (?:RSA|EC|DSA|OPENSSH)? ?PRIVATE KEY-----[\s\S]*?-----END (?:RSA|EC|DSA|OPENSSH)? ?PRIVATE KEY-----|-----BEGIN (?:RSA|EC|DSA|OPENSSH)? ?PRIVATE KEY-----[\s\S]*/g,
+        validator: value => /-----END (?:RSA|EC|DSA|OPENSSH)? ?PRIVATE KEY-----$/.test(value) },
     { id: 'db_uri', type: 'Database URI with Credentials', category: 'SECRET', action: 'BLOCK', prefix: 'DB_CONNECTION',
-      regex: /\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis):\/\/[A-Za-z0-9_-]+:[^@\s]+@[A-Za-z0-9_.-]+(?::\d+)?\/[A-Za-z0-9_-]+/g },
+      regex: /\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis):\/\/[A-Za-z0-9_-]+:[^@\s]+@[A-Za-z0-9_.-]+(?::\d+)?\/[A-Za-z0-9_-]+|\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis):\/\/[A-Za-z0-9_-]+:[^@\s]{64,}/g,
+        validator: value => value.includes('@') },
     { id: 'aws_key', type: 'AWS Access Key', category: 'SECRET', action: 'BLOCK', prefix: 'AWS_ACCESS_KEY',
       regex: /\b(AKIA[0-9A-Z]{16})\b/g },
     { id: 'openai_key', type: 'OpenAI Secret Key', category: 'SECRET', action: 'BLOCK', prefix: 'OPENAI_API_KEY',
@@ -110,7 +115,7 @@
     
     // Masked Data (PII, Financial, PHI) -> Default ACTION: MASK
     { id: 'jwt', type: 'JWT Bearer Token', category: 'SECRET', action: 'MASK', prefix: 'JWT_BEARER',
-      regex: /\b(eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/g },
+      regex: /\b(eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b|\beyJ[A-Za-z0-9_-]{64,}/g, validator: value => value.includes('.') },
     { id: 'tckn', type: 'TR Kimlik No (TCKN)', category: 'PII', action: 'MASK', prefix: 'TR_TCKN',
       regex: /\b([1-9]\d{10})\b/g, validator: isValidTCKN },
     { id: 'us_ssn', type: 'US Social Security Number', category: 'PII', action: 'MASK', prefix: 'US_SSN',
@@ -122,7 +127,8 @@
     { id: 'phone', type: 'Phone Number', category: 'PII', action: 'MASK', prefix: 'PHONE_SEC',
       regex: /(?:\+?90[\s.-]?|0)?(5\d{2}[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2})\b/g },
     { id: 'email', type: 'Email Address', category: 'PII', action: 'MASK', prefix: 'EMAIL_SEC',
-      regex: /\b([A-Za-z0-9._%+-]+@(?!openai\.com|chatgpt\.com|anthropic\.com|claude\.ai)[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g },
+      regex: /\b([A-Za-z0-9._%+-]+@(?!openai\.com|chatgpt\.com|anthropic\.com|claude\.ai)[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b|\b[A-Za-z0-9._%+-]{64,}/g,
+        validator: value => value.includes('@') },
     { id: 'mrn', type: 'Medical Record Number (MRN)', category: 'HIPAA_PHI', action: 'MASK', prefix: 'HIPAA_MRN',
       regex: /\b(?:MRN|MR#|Patient ID|Hasta No)[:\s#-]*([A-Z0-9-]{5,12})\b/gi, captureGroup: 1 },
     { id: 'icd10', type: 'ICD-10 Diagnosis Code', category: 'HIPAA_PHI', action: 'MASK', prefix: 'ICD10_CODE',
