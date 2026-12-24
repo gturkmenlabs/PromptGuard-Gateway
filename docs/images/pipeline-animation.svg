@@ -119,7 +119,7 @@
 
   <!-- Bottom info bar -->
   <text x="450" y="190" text-anchor="middle" font-family="'SF Mono', monospace" font-size="10" fill="#475569" letter-spacing="1">
-    REAL-TIME INTERCEPTION  •  ZERO LATENCY  •  ZERO KNOWLEDGE
+    REAL-TIME INTERCEPTION  •  LOW LATENCY  •  ZERO KNOWLEDGE
     <animate attributeName="opacity" values="0.6;1;0.6" dur="4s" repeatCount="indefinite"/>
   </text>
 </svg>

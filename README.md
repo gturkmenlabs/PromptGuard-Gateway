@@ -51,6 +51,7 @@
 - [🔌 Chrome / Edge Extension](#-chrome--edge-extension)
 - [🌐 Extension-Free HTTPS Protection](#-extension-free-https-protection)
 - [✅ Verification & Troubleshooting](#-verification--troubleshooting)
+- [⏱️ Measured Latency](#️-measured-latency)
 - [🐳 Docker](#-docker)
 - [🚀 Quick Start Guide](#-quick-start-guide)
 - [🔒 Security & Compliance](#-security--compliance-principles)
@@ -85,7 +86,7 @@ As enterprises accelerate the adoption of Generative AI tools, employees inadver
 >
 > PromptGuard Gateway intercepts prompts in real-time:
 > - 🛡️ **Zero-Knowledge Masking** — synthetic token replacement
-> - ⚡ **Sub-5ms Latency** — invisible to end users
+> - ⚡ **Under 5 ms added (p95)** — measured for prompts up to 50,000 characters ([details](#️-measured-latency))
 > - 🔄 **Bi-Directional** — auto-restore in responses
 > - 📜 **Merkle Audit** — tamper-proof compliance logs
 > - 🚀 **3 Deployment Modes** — extension, proxy, SDK
@@ -523,6 +524,21 @@ A ready installation returns:
 4. Inspect `/tmp/promptguard-daemon.err` for new errors
 
 </details>
+
+### ⏱️ Measured Latency
+
+`npm run bench` measures the time PromptGuard adds, offline and with made-up data. These are p95 times in milliseconds for text with one sensitive value per 500 characters:
+
+| Path | 1,000 chars | 10,000 chars | 50,000 chars | 100,000 chars | 500,000 chars |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Extension scan | 0.02 | 0.33 | 2.74 | 8.78 | 261 |
+| Web SDK scan | 0.02 | 0.23 | 2.72 | 8.20 | 239 |
+| Daemon `/v1/scan` round trip | 0.27 | 0.45 | 2.82 | 8.20 | 239 |
+| Proxy, request and response | 0.37 | 1.14 | 3.85 | 12 | 318 |
+
+- **Above 50,000 characters the 5 ms figure does not hold.** Time grows faster than text length when there are many values to mask. Text with nothing to mask stayed under 5 ms up to 100,000 characters.
+- Measured after warm-up on Node 22.24, Linux x64, 4-core Intel Xeon cloud VM. Results vary by machine.
+- The extension and SDK scans ran in Node, not in a browser. The proxy was measured over plain HTTP, so TLS time is not included. The dashboard's own engine was not measured.
 
 <img src="docs/images/divider.svg" alt="" width="100%"/>
 

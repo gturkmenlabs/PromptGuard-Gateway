@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
+    "bench": "node scripts/bench-latency.mjs",
     "docker:build": "docker build -t promptguard-gateway:latest .",
     "docker:up": "docker compose up -d",
     "docker:down": "docker compose down",

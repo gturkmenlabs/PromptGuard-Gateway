@@ -9,6 +9,7 @@ A DLP gateway that masks sensitive data in prompts before they reach AI provider
 - `npm run build`: type-check and build the dashboard into `dist/`
 - `npm run lint`: oxlint
 - `bash scripts/verify.sh`: end-to-end masking check of the daemon and proxy; also runs in CI
+- `npm run bench`: measure added latency by message size (about a minute, offline, fake data)
 - `node daemon/server.mjs`: run the daemon (API on 9119, HTTPS inspection proxy on 9120)
 
 There is no unit test suite. Before shipping a change to the daemon, extension or SDK, run the `verify` skill.
