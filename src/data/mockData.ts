@@ -41,7 +41,6 @@ export const INITIAL_AUDIT_LOGS: UncommittedAuditLog[] = [
       }
     ],
     status: 'MASKED',
-    latencyMs: 3.4,
     complianceFlags: ['SOC 2 CC6.1', 'SOC 2 CC6.7', 'ISO 27001 A.10.1']
   },
   {
@@ -96,7 +95,6 @@ export const INITIAL_AUDIT_LOGS: UncommittedAuditLog[] = [
       }
     ],
     status: 'MASKED',
-    latencyMs: 4.1,
     complianceFlags: ['HIPAA § 164.312(a)(2)(iv)', 'HIPAA § 164.312(b)', 'SOC 2 CC6.6']
   },
   {
@@ -139,7 +137,6 @@ export const INITIAL_AUDIT_LOGS: UncommittedAuditLog[] = [
       }
     ],
     status: 'MASKED',
-    latencyMs: 3.2,
     complianceFlags: ['SOC 2 CC6.1', 'SEC Non-Public Disclosure']
   },
   {
@@ -170,7 +167,6 @@ export const INITIAL_AUDIT_LOGS: UncommittedAuditLog[] = [
       }
     ],
     status: 'BLOCKED',
-    latencyMs: 2.1,
     complianceFlags: ['SOC 2 CC6.6', 'NIST SP 800-53 SC-8', 'ISO 27001 A.13.1']
   }
 ];

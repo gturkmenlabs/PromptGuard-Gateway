@@ -43,7 +43,8 @@ export interface AuditLog {
   prevHash: string;
   /** Chained entry hash: SHA-256(prevHash || leafHash). */
   sha256Hash: string;
-  latencyMs: number;
+  /** Measured scan time. Absent on demo records, which were never scanned. */
+  latencyMs?: number;
   complianceFlags: string[];
 }
 

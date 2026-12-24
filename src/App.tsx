@@ -12,6 +12,8 @@ import { ExtensionPopupModal } from './components/extension/ExtensionPopupModal'
 import { INITIAL_AUDIT_LOGS, INITIAL_POLICIES, DEPARTMENT_METRICS } from './data/mockData';
 import { AuditLog, PolicyRule, EntityCategory, UncommittedAuditLog, CustomDlpRule } from './types';
 import { AuditLedger, commitAuditLog } from './engine/cryptoAudit';
+import { formatLatency, medianLatency } from './engine/latency';
+import { ZeroDisruptionVault } from './engine/syntheticVault';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('simulator');
@@ -193,7 +195,7 @@ export function App() {
         }
       ],
       status: scen.status,
-      latencyMs: 3.1 + idx * 0.4,
+      latencyMs: new ZeroDisruptionVault().processPrompt(scen.raw).executionTimeMs,
       complianceFlags: scen.category === 'PROMPT_INJECTION' 
         ? ['OWASP LLM01:2025', 'MITRE ATLAS AML.T0054']
         : ['SOC 2 CC6.1', 'HIPAA § 164.312']
@@ -206,6 +208,8 @@ export function App() {
     setAuditLogs(prev => [...committed.reverse(), ...prev]);
   };
 
+  const scanTime = formatLatency(medianLatency(auditLogs));
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 cyber-grid flex flex-col selection:bg-emerald-500/30 selection:text-emerald-200">
       {/* Top Fixed Header */}
@@ -214,6 +218,7 @@ export function App() {
         setActiveTab={setActiveTab}
         blockedCount={blockedCount}
         maskedCount={maskedCount}
+        scanTime={scanTime}
         onSimulateAttack={handleSimulateAttackWave}
         onOpenExtension={() => setIsExtensionModalOpen(true)}
         merkleRoot={ledgerState ? ledgerState.root : ''}
@@ -284,6 +289,7 @@ export function App() {
         isOpen={isExtensionModalOpen}
         onClose={() => setIsExtensionModalOpen(false)}
         tokensMaskedCount={maskedCount}
+        scanTime={scanTime}
       />
 
       {/* Global Cyber Footer */}
