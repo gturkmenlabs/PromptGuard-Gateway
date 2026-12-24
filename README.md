@@ -51,6 +51,7 @@
 - [🔌 Chrome / Edge Extension](#-chrome--edge-extension)
 - [🌐 Extension-Free HTTPS Protection](#-extension-free-https-protection)
 - [✅ Verification & Troubleshooting](#-verification--troubleshooting)
+- [⏱️ Measured Latency](#️-measured-latency)
 - [🐳 Docker](#-docker)
 - [🚀 Quick Start Guide](#-quick-start-guide)
 - [🔒 Security & Compliance](#-security--compliance-principles)
@@ -85,7 +86,7 @@ As enterprises accelerate the adoption of Generative AI tools, employees inadver
 >
 > PromptGuard Gateway intercepts prompts in real-time:
 > - 🛡️ **Zero-Knowledge Masking** — synthetic token replacement
-> - ⚡ **Sub-5ms Latency** — invisible to end users
+> - ⚡ **Under 5 ms added (p95)** — measured for prompts up to 50,000 characters ([details](#️-measured-latency))
 > - 🔄 **Bi-Directional** — auto-restore in responses
 > - 📜 **Merkle Audit** — tamper-proof compliance logs
 > - 🚀 **3 Deployment Modes** — extension, proxy, SDK
@@ -523,6 +524,21 @@ A ready installation returns:
 4. Inspect `/tmp/promptguard-daemon.err` for new errors
 
 </details>
+
+### ⏱️ Measured Latency
+
+`npm run bench` measures the time PromptGuard adds, offline and with made-up data. These are p95 times in milliseconds for text with one sensitive value per 500 characters:
+
+| Path | 1,000 chars | 10,000 chars | 50,000 chars | 100,000 chars | 500,000 chars |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Extension scan | 0.03 | 0.38 | 2.71 | 8.18 | 239 |
+| Web SDK scan | 0.02 | 0.29 | 2.87 | 8.83 | 225 |
+| Daemon `/v1/scan` round trip | 0.28 | 0.63 | 2.73 | 4.97 | 24 |
+| Proxy, request and response | 0.38 | 0.73 | 4.13 | 7.10 | 26 |
+
+- **Above 50,000 characters the 5 ms figure does not hold.** In the extension and SDK, time grows faster than text length when there are many values to mask; in the daemon and proxy it grows roughly in step with it. Text with nothing to mask stayed under 5 ms up to 100,000 characters.
+- Measured after warm-up on Node 22.24, Linux x64, 4-core Intel Xeon cloud VM. Results vary by machine.
+- The extension and SDK scans ran in Node, not in a browser. The proxy was measured over plain HTTP, so TLS time is not included. The dashboard's own engine was not measured.
 
 <img src="docs/images/divider.svg" alt="" width="100%"/>
 
