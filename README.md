@@ -531,12 +531,12 @@ A ready installation returns:
 
 | Path | 1,000 chars | 10,000 chars | 50,000 chars | 100,000 chars | 500,000 chars |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| Extension scan | 0.02 | 0.33 | 2.74 | 8.78 | 261 |
-| Web SDK scan | 0.02 | 0.23 | 2.72 | 8.20 | 239 |
-| Daemon `/v1/scan` round trip | 0.27 | 0.45 | 2.82 | 8.20 | 239 |
-| Proxy, request and response | 0.37 | 1.14 | 3.85 | 12 | 318 |
+| Extension scan | 0.03 | 0.38 | 2.71 | 8.18 | 239 |
+| Web SDK scan | 0.02 | 0.29 | 2.87 | 8.83 | 225 |
+| Daemon `/v1/scan` round trip | 0.28 | 0.63 | 2.73 | 4.97 | 24 |
+| Proxy, request and response | 0.38 | 0.73 | 4.13 | 7.10 | 26 |
 
-- **Above 50,000 characters the 5 ms figure does not hold.** Time grows faster than text length when there are many values to mask. Text with nothing to mask stayed under 5 ms up to 100,000 characters.
+- **Above 50,000 characters the 5 ms figure does not hold.** In the extension and SDK, time grows faster than text length when there are many values to mask; in the daemon and proxy it grows roughly in step with it. Text with nothing to mask stayed under 5 ms up to 100,000 characters.
 - Measured after warm-up on Node 22.24, Linux x64, 4-core Intel Xeon cloud VM. Results vary by machine.
 - The extension and SDK scans ran in Node, not in a browser. The proxy was measured over plain HTTP, so TLS time is not included. The dashboard's own engine was not measured.
 
