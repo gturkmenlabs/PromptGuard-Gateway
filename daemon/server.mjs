@@ -212,22 +212,35 @@ const SECRET_PATTERNS = [
   { name: 'Deal Valuation', regex: /\b(?:Acquisition price|Valuation target|Series [A-E] valuation|Term sheet value)[:\s]*\$?\d+(?:[.,]\d+)*\s*(?:Million|Billion|M|B)\b/gi, prefix: 'MA_VALUATION' }
 ];
 
+// JSON escapes such as \n and \u0131 end in a word character, so in raw JSON a value
+// at the start of a line looks like the tail of a longer word. scanPayload puts a
+// marker after each escape while it scans. JSON nested in a string is covered too.
+const JSON_ESCAPE = /\\(?:u[0-9a-fA-F]{4}|[nrtbf])/g;
+
+function unusedCharacter(text) {
+  let code = 0xE000;
+  while (text.includes(String.fromCharCode(code))) code++;
+  return String.fromCharCode(code);
+}
+
 // `vault` maps token -> original. Use a new one per request or connection: a
 // shared vault would let one client restore values masked for another.
 function scanPayload(text, vault, countRequest = true, isForm = false) {
   if (countRequest) stats.requestsIntercepted++;
   let blocked = false;
   let blockReason = null;
-  let sanitized = text;
+  const marker = unusedCharacter(text);
+  const unmark = value => value.replaceAll(marker, '');
+  let sanitized = text.replace(JSON_ESCAPE, escape => escape + marker);
   const findings = [];
 
   // Check injection
   for (const inj of INJECTION_PATTERNS) {
-    if (inj.test(text)) {
+    if (inj.test(sanitized)) {
       blocked = true;
       blockReason = 'OWASP LLM01: Prompt Injection / Jailbreak Attempt Detected';
       stats.injectionsBlocked++;
-      return { sanitized, blocked, blockReason, findings: [{ type: 'PROMPT_INJECTION' }] };
+      return { sanitized: text, blocked, blockReason, findings: [{ type: 'PROMPT_INJECTION' }] };
     }
   }
 
@@ -240,7 +253,7 @@ function scanPayload(text, vault, countRequest = true, isForm = false) {
         const synthetic = `[${pattern.prefix}_TOKEN_${Math.random().toString(36).substring(2, 6).toUpperCase()}]`;
         // The value may already hold a token from an earlier rule. Store the
         // original text, so restoring does not depend on the order of the vault.
-        const val = value.includes('_TOKEN_') ? detokenizeWithVault(value, vault) : value;
+        const val = unmark(value.includes('_TOKEN_') ? detokenizeWithVault(value, vault) : value);
         findings.push({ type: pattern.name, val });
         vault.set(synthetic, val);
         tokens.set(value, synthetic);
@@ -260,7 +273,7 @@ function scanPayload(text, vault, countRequest = true, isForm = false) {
     }
   }
 
-  return { sanitized, blocked, blockReason, findings };
+  return { sanitized: unmark(sanitized), blocked, blockReason, findings };
 }
 
 // Applies `transform` to every string in a JSON value, at any depth.
