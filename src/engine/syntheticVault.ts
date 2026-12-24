@@ -144,17 +144,4 @@ export class ZeroDisruptionVault {
       tokensReplacedCount,
     };
   }
-
-  public getVaultStats() {
-    return {
-      activeTokensCount: this.vault.size,
-      cachedEntries: Array.from(this.vault.values()),
-    };
-  }
-
-  public clearVault() {
-    this.vault.clear();
-  }
 }
-
-export const globalVault = new ZeroDisruptionVault();
