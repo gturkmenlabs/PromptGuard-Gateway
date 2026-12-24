@@ -39,7 +39,7 @@ export class ZeroDisruptionVault {
         sanitizedPrompt: rawPrompt,
         entities: [],
         isBlocked: false,
-        executionTimeMs: Math.round((performance.now() - startTime) * 100) / 100 + 1.2,
+        executionTimeMs: Math.round((performance.now() - startTime) * 100) / 100,
       };
     }
 
@@ -79,7 +79,7 @@ export class ZeroDisruptionVault {
         entities: modifiedEntities,
         isBlocked: true,
         blockReason,
-        executionTimeMs: Math.round((performance.now() - startTime) * 100) / 100 + 1.8,
+        executionTimeMs: Math.round((performance.now() - startTime) * 100) / 100,
       };
     }
 
@@ -111,7 +111,7 @@ export class ZeroDisruptionVault {
       }
     });
 
-    const executionTimeMs = Math.round((performance.now() - startTime) * 100) / 100 + 1.5;
+    const executionTimeMs = Math.round((performance.now() - startTime) * 100) / 100;
 
     return {
       sanitizedPrompt,

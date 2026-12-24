@@ -13,6 +13,7 @@ import {
   BarChart3
 } from 'lucide-react';
 import { AuditLog, DepartmentMetric, PolicyRule } from '../../types';
+import { formatLatency, medianLatency } from '../../engine/latency';
 
 interface CisoDashboardProps {
   logs: AuditLog[];
@@ -129,18 +130,18 @@ export const CisoDashboard: React.FC<CisoDashboardProps> = ({
             </div>
           </div>
 
-          {/* Latency Overhead */}
+          {/* Scan Time */}
           <div className="glass-card rounded-xl p-4 border border-slate-800 bg-slate-900/40">
             <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-              <span>Proxy Overhead</span>
+              <span>Scan Time</span>
               <Cpu className="w-4 h-4 text-emerald-400" />
             </div>
             <div className="flex items-baseline space-x-2">
-              <span className="text-2xl font-extrabold font-heading text-emerald-400">3.4ms</span>
-              <span className="text-[11px] font-mono text-emerald-400">Zero-Lag</span>
+              <span className="text-2xl font-extrabold font-heading text-emerald-400">{formatLatency(medianLatency(logs))}</span>
+              <span className="text-[11px] font-mono text-emerald-400">median</span>
             </div>
             <div className="text-[11px] text-slate-400 mt-1">
-              Local WASM/Rust Tokenizer
+              Measured in this browser session
             </div>
           </div>
         </div>
