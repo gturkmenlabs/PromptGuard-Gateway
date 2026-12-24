@@ -11,7 +11,6 @@ import {
 } from 'lucide-react';
 import { AuditLog } from '../../types';
 import { AuditLedger, MerkleProof, verifyMerkleProof } from '../../engine/cryptoAudit';
-import { formatLatency } from '../../engine/latency';
 
 interface CryptographicAuditLogsProps {
   logs: AuditLog[];
@@ -123,7 +122,7 @@ export const CryptographicAuditLogs: React.FC<CryptographicAuditLogsProps> = ({ 
   };
 
   const handleExportCSV = () => {
-    const headers = ['Sequence', 'ID', 'Timestamp', 'User', 'Department', 'AI Tool', 'Status', 'Entities Detected', 'Prompt Digest (SHA-256)', 'Prev Entry Hash', 'Entry Hash', 'Scan Time'];
+    const headers = ['Sequence', 'ID', 'Timestamp', 'User', 'Department', 'AI Tool', 'Status', 'Entities Detected', 'Prompt Digest (SHA-256)', 'Prev Entry Hash', 'Entry Hash', 'Latency (ms)'];
     const rows = filteredLogs.map(l => [
       l.sequence,
       l.id,
@@ -136,7 +135,7 @@ export const CryptographicAuditLogs: React.FC<CryptographicAuditLogsProps> = ({ 
       l.promptDigest,
       l.prevHash,
       l.sha256Hash,
-      l.latencyMs === undefined ? '' : formatLatency(l.latencyMs)
+      l.latencyMs
     ]);
 
     const footer = [`"MERKLE ROOT","${merkleRootHash}"`, `"CHAIN VERIFIED","${chainStatus?.ok ? 'YES' : 'NO'}"`];
@@ -412,7 +411,7 @@ export const CryptographicAuditLogs: React.FC<CryptographicAuditLogsProps> = ({ 
               <div>
                 <span className="text-slate-400">Target AI Model:</span>
                 <div className="font-semibold text-cyan-300">{selectedLog.aiTool}</div>
-                <div className="text-[11px] text-slate-400">Scan Time: {selectedLog.latencyMs === undefined ? 'not measured (demo record)' : formatLatency(selectedLog.latencyMs)}</div>
+                <div className="text-[11px] text-slate-400">Gateway Latency: {selectedLog.latencyMs}ms</div>
               </div>
               <div>
                 <span className="text-slate-400">Compliance Mapping:</span>

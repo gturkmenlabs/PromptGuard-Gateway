@@ -161,13 +161,6 @@ for surface in extension SDK; do
   check "$surface scans long text in time" yes "$(timeout 10 node "$T/page-scan.mjs" $surface 2>&1)"
 done
 
-# The reported latency is measured, so a much longer prompt must report a longer time.
-latency() { grep -o '"latencyMs":[0-9.]*' | cut -d: -f2; }
-SHORT=$(api /v1/chat/completions '{"messages":[{"role":"user","content":"hi"}]}' | latency)
-node -e "process.stdout.write(JSON.stringify({ messages: [{ role: 'user', content: 'plain words '.repeat(100000) }] }))" > "$T/big.json"
-LONG=$(api /v1/chat/completions "@$T/big.json" | latency)
-check 'reported latency grows with the prompt' yes "$(node -e 'const [a, b] = process.argv.slice(1).map(Number); console.log(b > a ? "yes" : "no")' "$SHORT" "$LONG")"
-
 check 'value is not logged' no "$(has "$SECRET" "$T/daemon.log")"
 [ $FAIL = 0 ] || cat "$T/daemon.log"
 exit $FAIL

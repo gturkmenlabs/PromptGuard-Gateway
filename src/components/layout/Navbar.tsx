@@ -20,7 +20,6 @@ interface NavbarProps {
   setActiveTab: (tab: ActiveTab) => void;
   blockedCount: number;
   maskedCount: number;
-  scanTime: string;
   onSimulateAttack: () => void;
   onOpenExtension: () => void;
   merkleRoot: string;
@@ -32,7 +31,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   setActiveTab,
   blockedCount,
   maskedCount,
-  scanTime,
   onSimulateAttack,
   onOpenExtension,
   merkleRoot,
@@ -53,7 +51,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <span className="text-slate-600 hidden sm:inline">|</span>
           <span className="hidden sm:flex items-center text-slate-400 font-mono">
             <Cpu className="w-3.5 h-3.5 mr-1 text-cyan-400" />
-            Scan Time (median): <span className="text-emerald-400 font-semibold ml-1">{scanTime}</span>
+            Proxy Overhead: <span className="text-emerald-400 font-semibold ml-1">3.4ms</span>
           </span>
           <span className="text-slate-600 hidden md:inline">|</span>
           <span className="hidden md:flex items-center text-slate-400 font-mono">

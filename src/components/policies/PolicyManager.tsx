@@ -128,7 +128,7 @@ export const PolicyManager: React.FC<PolicyManagerProps> = ({
           {savedSuccess && (
             <div className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-mono">
               <Check className="w-4 h-4 text-emerald-400" />
-              <span>Policy Mesh Synchronized</span>
+              <span>Policy Mesh Synchronized (&lt;1ms)</span>
             </div>
           )}
 

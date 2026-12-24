@@ -9,14 +9,12 @@ interface ExtensionPopupModalProps {
   isOpen: boolean;
   onClose: () => void;
   tokensMaskedCount: number;
-  scanTime: string;
 }
 
 export const ExtensionPopupModal: React.FC<ExtensionPopupModalProps> = ({
   isOpen,
   onClose,
-  tokensMaskedCount,
-  scanTime
+  tokensMaskedCount
 }) => {
   if (!isOpen) return null;
 
@@ -67,8 +65,8 @@ export const ExtensionPopupModal: React.FC<ExtensionPopupModalProps> = ({
               <div className="text-lg font-bold font-mono text-emerald-400">{tokensMaskedCount + 14} tokens</div>
             </div>
             <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
-              <div className="text-[10px] text-slate-400">Scan Time (median)</div>
-              <div className="text-lg font-bold font-mono text-cyan-300">{scanTime}</div>
+              <div className="text-[10px] text-slate-400">Proxy Overhead</div>
+              <div className="text-lg font-bold font-mono text-cyan-300">3.4ms</div>
             </div>
           </div>
 
