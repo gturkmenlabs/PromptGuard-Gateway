@@ -49,6 +49,28 @@
       return restored;
     }
 
+    // Restores a reply that arrives in chunks. A token can be cut in two, so the text
+    // from the last `[` waits for the next chunk while it could still become a token.
+    createStreamRestorer() {
+      let carry = '';
+      return {
+        write: chunk => {
+          const text = carry + chunk;
+          const start = text.lastIndexOf('[');
+          const tail = start === -1 ? '' : text.slice(start);
+          const isPartial = tail && [...this.tokenToOriginal.keys()]
+            .some(token => token !== tail && token.startsWith(tail));
+          carry = isPartial ? tail : '';
+          return this.detokenize(text.slice(0, text.length - carry.length));
+        },
+        end: () => {
+          const text = carry;
+          carry = '';
+          return text;
+        }
+      };
+    }
+
     clear() {
       this.tokenToOriginal.clear();
       this.originalToToken.clear();
@@ -225,66 +247,88 @@
     );
   }
 
+  // Throws when a rule blocks the text, so the request is never sent.
+  function maskText(text) {
+    const res = inspect(text);
+    if (res.blocked) {
+      const error = new Error(`[PromptGuard Gateway Block] ${res.blockReason}`);
+      console.error('[PromptGuard]', error.message);
+      throw error;
+    }
+    return res.sanitized;
+  }
+
+  function maskStrings(value) {
+    if (typeof value === 'string') return maskText(value);
+    if (Array.isArray(value)) return value.map(maskStrings);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, maskStrings(item)]));
+    }
+    return value;
+  }
+
+  // A bare number is left to the plain-text scan, since it can be an ID number.
+  function parseJson(text) {
+    try {
+      const value = JSON.parse(text);
+      return typeof value === 'string' || (value && typeof value === 'object') ? value : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function maskBody(text, contentType) {
+    const json = parseJson(text);
+    if (json !== undefined) return JSON.stringify(maskStrings(json));
+
+    const lines = text.split('\n');
+    const values = lines.map(line => (line.trim() ? parseJson(line) : null));
+    if (values.every(value => value !== undefined)) {
+      return lines.map((line, i) => (values[i] === null ? line : JSON.stringify(maskStrings(values[i])))).join('\n');
+    }
+
+    if (contentType.includes('x-www-form-urlencoded')) {
+      const fields = [...new URLSearchParams(text)];
+      const masked = fields.map(field => field.map(maskText));
+      return String(masked) === String(fields) ? text : new URLSearchParams(masked).toString();
+    }
+    return maskText(text);
+  }
+
   // Patch window.fetch
   if (typeof global.fetch === 'function') {
     const originalFetch = global.fetch;
 
     global.fetch = async function (resource, init) {
-      let url = '';
-      if (typeof resource === 'string') url = resource;
-      else if (resource instanceof URL) url = resource.href;
-      else if (resource && resource.url) url = resource.url;
+      const request = typeof Request === 'function' && resource instanceof Request ? resource : null;
+      const url = request ? request.url : String(resource);
+      const headers = new Headers((init && init.headers) || (request ? request.headers : undefined));
+      let contentType = (headers.get('content-type') || '').toLowerCase();
 
-      // Only inspect AI endpoints or any POST request sending JSON
+      // Only inspect AI endpoints or any request that carries a prompt
       let bodyText = null;
-
-      if (init && init.body && typeof init.body === 'string') {
+      const isForm = Boolean(init) && init.body instanceof URLSearchParams;
+      if (init && typeof init.body === 'string') {
         bodyText = init.body;
-      } else if (resource instanceof Request && resource.body) {
+      } else if (isForm) {
+        bodyText = init.body.toString();
+        contentType = 'application/x-www-form-urlencoded';
+      } else if (request && !(init && init.body) && !['GET', 'HEAD'].includes(request.method) &&
+        (!contentType || /json|text|x-www-form-urlencoded/.test(contentType))) {
         try {
-          bodyText = await resource.clone().text();
-        } catch {}
-      }
-
-      if (bodyText && (isAiEndpoint(url) || bodyText.includes('"prompt"') || bodyText.includes('"messages"'))) {
-        try {
-          const parsed = JSON.parse(bodyText);
-
-          // Recursively sanitize all string values in messages/prompts
-          function sanitizeObj(obj) {
-            if (!obj) return obj;
-            if (typeof obj === 'string') {
-              const res = inspect(obj);
-              if (res.blocked) throw new Error(`[PromptGuard Gateway Block] ${res.blockReason}`);
-              return res.sanitized;
-            }
-            if (Array.isArray(obj)) return obj.map(sanitizeObj);
-            if (typeof obj === 'object') {
-              const out = {};
-              for (const [k, v] of Object.entries(obj)) out[k] = sanitizeObj(v);
-              return out;
-            }
-            return obj;
-          }
-
-          const sanitizedPayload = sanitizeObj(parsed);
-          const newBody = JSON.stringify(sanitizedPayload);
-
-          if (init) {
-            init.body = newBody;
-          } else if (resource instanceof Request) {
-            resource = new Request(resource, { body: newBody });
-          }
-        } catch (e) {
-          if (e.message && e.message.includes('[PromptGuard Gateway Block]')) {
-            console.error('[PromptGuard]', e.message);
-            return Promise.reject(e);
-          }
+          bodyText = await request.clone().text();
+        } catch {
+          // The body was already read, so the browser rejects this request too.
         }
       }
 
+      if (bodyText && (isAiEndpoint(url) || bodyText.includes('"prompt"') || bodyText.includes('"messages"'))) {
+        const masked = maskBody(bodyText, contentType);
+        if (masked !== bodyText) init = { ...init, body: isForm ? new URLSearchParams(masked) : masked };
+      }
+
       // Execute original fetch
-      const response = await originalFetch.apply(this, arguments);
+      const response = await originalFetch.call(this, resource, init);
 
       // On response: detokenize stream or JSON seamlessly
       try {
@@ -292,17 +336,20 @@
           const reader = response.body.getReader();
           const decoder = new TextDecoder();
           const encoder = new TextEncoder();
+          const restorer = vault.createStreamRestorer();
 
           const transformedStream = new ReadableStream({
             async start(controller) {
               function push() {
                 reader.read().then(({ done, value }) => {
                   if (done) {
+                    const tail = restorer.write(decoder.decode()) + restorer.end();
+                    if (tail) controller.enqueue(encoder.encode(tail));
                     controller.close();
                     return;
                   }
                   const chunk = decoder.decode(value, { stream: true });
-                  const restored = vault.detokenize(chunk);
+                  const restored = restorer.write(chunk);
                   controller.enqueue(encoder.encode(restored));
                   push();
                 }).catch(err => controller.error(err));

@@ -179,10 +179,30 @@
     return restored;
   }
 
+  // Restores a reply that arrives in chunks. A token can be cut in two, so the text
+  // from the last `[` waits for the next chunk while it could still become a token.
+  function createStreamRestorer(vault) {
+    let carry = '';
+    return {
+      write(chunk) {
+        const text = carry + chunk;
+        const start = text.lastIndexOf('[');
+        const tail = start === -1 ? '' : text.slice(start);
+        carry = tail && [...vault.keys()].some(token => token !== tail && token.startsWith(tail)) ? tail : '';
+        return restore(text.slice(0, text.length - carry.length), vault);
+      },
+      end() {
+        const text = carry;
+        carry = '';
+        return text;
+      }
+    };
+  }
+
   async function sha256Hex(message) {
     const buffer = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(message));
     return Array.from(new Uint8Array(buffer)).map(b => b.toString(16).padStart(2, '0')).join('');
   }
 
-  root.PromptGuardCore = { RULES, sanitize, restore, sha256Hex, isValidLuhn, isValidTCKN };
+  root.PromptGuardCore = { RULES, sanitize, restore, createStreamRestorer, sha256Hex, isValidLuhn, isValidTCKN };
 })(typeof self !== 'undefined' ? self : this);

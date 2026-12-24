@@ -348,17 +348,20 @@
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         const encoder = new TextEncoder();
+        const restorer = core.createStreamRestorer(vault);
 
         const transformedStream = new ReadableStream({
           async start(controller) {
             function push() {
               reader.read().then(({ done, value }) => {
                 if (done) {
+                  const tail = restorer.write(decoder.decode()) + restorer.end();
+                  if (tail) controller.enqueue(encoder.encode(tail));
                   controller.close();
                   return;
                 }
                 const chunkText = decoder.decode(value, { stream: true });
-                controller.enqueue(encoder.encode(restoreTokens(chunkText)));
+                controller.enqueue(encoder.encode(restorer.write(chunkText)));
                 push();
               }).catch(err => controller.error(err));
             }
